@@ -9,9 +9,6 @@ interface AbortSignal extends EventTarget {
 
   /** Throw the signal's abort reason if the signal has been aborted, otherwise do nothing. */
   throwIfAborted(): void
-
-  /** Return a plain object with the signal's `aborted` and `reason` values. */
-  toJSON(): { aborted: boolean; reason: any }
 }
 
 declare class AbortSignal {
