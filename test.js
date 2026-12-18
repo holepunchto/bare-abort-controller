@@ -1,3 +1,4 @@
+// Modified 2026-12-18: cover dependent signal state before abort callbacks.
 const test = require('brittle')
 const { AbortController, AbortSignal } = require('.')
 
@@ -110,4 +111,72 @@ test('AbortSignal, any, recursive', (t) => {
 
   t.is(third.aborted, true)
   t.is(third.reason.message, 'boom!')
+})
+
+test('AbortSignal, any, dependents are aborted before source listeners run', (t) => {
+  const controller = new AbortController()
+  const first = AbortSignal.any([controller.signal])
+  const nested = AbortSignal.any([first])
+  const reason = new Error('first reason')
+  const events = []
+
+  controller.signal.addEventListener('abort', () => {
+    events.push('source')
+    for (const signal of [first, nested]) {
+      t.is(signal.aborted, true)
+      t.is(signal.reason, reason)
+      t.exception(() => signal.throwIfAborted(), reason)
+    }
+  })
+  first.addEventListener('abort', () => events.push('first'))
+  nested.addEventListener('abort', () => events.push('nested'))
+
+  controller.abort(reason)
+
+  t.alike(events, ['source', 'first', 'nested'])
+})
+
+test('AbortSignal, any, reentrant sources cannot replace the first reason', (t) => {
+  const first = new AbortController()
+  const second = new AbortController()
+  const signal = AbortSignal.any([first.signal, second.signal, first.signal])
+  const nested = AbortSignal.any([signal, second.signal])
+  const reason = new Error('first reason')
+  const events = []
+
+  first.signal.addEventListener('abort', () => {
+    events.push('first source')
+    second.abort(new Error('second reason'))
+  })
+  second.signal.addEventListener('abort', () => events.push('second source'))
+  signal.addEventListener('abort', () => events.push('dependent'))
+  nested.addEventListener('abort', () => events.push('nested'))
+
+  first.abort(reason)
+
+  t.is(signal.reason, reason)
+  t.is(nested.reason, reason)
+  t.alike(events, ['first source', 'second source', 'dependent', 'nested'])
+})
+
+test('AbortSignal, any, callback-created signals see the settled dependency', (t) => {
+  const first = new AbortController()
+  const second = new AbortController()
+  const signal = AbortSignal.any([first.signal])
+  const reason = new Error('first reason')
+  let created
+  let events = 0
+
+  first.signal.addEventListener('abort', () => {
+    created = AbortSignal.any([second.signal, signal])
+    t.is(created.aborted, true)
+    t.is(created.reason, reason)
+    created.addEventListener('abort', () => events++)
+    second.abort(new Error('second reason'))
+  })
+
+  first.abort(reason)
+
+  t.is(created.reason, reason)
+  t.is(events, 0)
 })
