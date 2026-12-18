@@ -1,3 +1,4 @@
+// Modified 2026-12-18: settle dependent reasons before dispatching abort events.
 const { Event, EventTarget } = require('bare-events/web')
 
 // https://webidl.spec.whatwg.org/#aborterror
@@ -41,10 +42,19 @@ class AbortSignal extends EventTarget {
 
     this._reason = reason
 
+    const dependents = []
+
+    // Settle every dependent before a source listener can abort another source.
+    for (const signal of this._dependents) {
+      if (signal.aborted) continue
+      signal._reason = reason
+      dependents.push(signal)
+    }
+
     this.dispatchEvent(new Event('abort'))
 
-    for (const signal of this._dependents) {
-      signal._abort(reason)
+    for (const signal of dependents) {
+      signal.dispatchEvent(new Event('abort'))
     }
   }
 
